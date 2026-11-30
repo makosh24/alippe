@@ -57,6 +57,51 @@ void main() {
     expect(await store.load(), isEmpty);
     expect(File('${dir.path}/secret.wav').existsSync(), isFalse);
   });
+
+  test('a tale can be saved and later receive audio', () async {
+    final dir = await Directory.systemTemp.createTemp('alippe-silent');
+    final store = TaleStore(directory: dir);
+    final saved = await store.save(title: 'Үнсіз', text: 'Мәтін');
+    expect(saved.audioFileName, isNull);
+
+    final loaded = await store.load();
+    expect(loaded.single.audioFileName, isNull);
+
+    final audio = File('${dir.path}/voice.m4a')..writeAsStringSync('voice');
+    final updated = await store.save(
+      id: saved.id,
+      title: saved.title,
+      text: saved.text,
+      newAudioPath: audio.path,
+    );
+    expect(updated.audioFileName, endsWith('.m4a'));
+    expect(await store.audioPathFor(updated), isNotNull);
+  });
+
+  test('built-in tale audio is stored apart from the text', () async {
+    final dir = await Directory.systemTemp.createTemp('alippe-builtin');
+    final other = await Directory.systemTemp.createTemp('alippe-builtin-2');
+    final exportDir = await Directory.systemTemp.createTemp('alippe-builtin-zip');
+    final audio = File('${dir.path}/voice.m4a')..writeAsStringSync('voice');
+
+    final store = TaleStore(directory: dir);
+    await store.setBuiltinAudio('Екі лақ', audio.path);
+    expect(await store.builtinTitlesWithAudio(), {'Екі лақ'});
+    expect(
+      File((await store.builtinAudioPath('Екі лақ'))!).readAsStringSync(),
+      'voice',
+    );
+
+    final zip = await store.exportZip(exportDir);
+    final count = await TaleStore(directory: other).importZip(zip);
+    expect(count, 1);
+    final restored = TaleStore(directory: other);
+    expect(
+      File((await restored.builtinAudioPath('Екі лақ'))!).readAsStringSync(),
+      'voice',
+    );
+    expect(await restored.load(), isEmpty);
+  });
 }
 
 List<int> _zipWithTraversal() {

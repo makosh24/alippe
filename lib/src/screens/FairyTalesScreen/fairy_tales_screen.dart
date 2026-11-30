@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:alippe/src/parent/parent_session.dart';
 import 'package:alippe/src/screens/FairyTalesScreen/builtin_tales.dart';
+import 'package:alippe/src/screens/FairyTalesScreen/tale_audio_picker.dart';
 import 'package:alippe/src/screens/FairyTalesScreen/tale_editor_screen.dart';
 import 'package:alippe/src/screens/FairyTalesScreen/tale_models.dart';
 import 'package:alippe/src/screens/FairyTalesScreen/tale_reader_screen.dart';
@@ -23,6 +24,7 @@ class FairyTalesScreen extends StatefulWidget {
 class _FairyTalesScreenState extends State<FairyTalesScreen> {
   final TaleStore _store = TaleStore();
   List<CustomTale> _custom = [];
+  Set<String> _voicedBuiltins = {};
   var _loading = true;
 
   @override
@@ -34,9 +36,11 @@ class _FairyTalesScreenState extends State<FairyTalesScreen> {
   Future<void> _reload() async {
     try {
       final tales = await _store.load();
+      final voiced = await _store.builtinTitlesWithAudio();
       if (!mounted) return;
       setState(() {
         _custom = tales;
+        _voicedBuiltins = voiced;
         _loading = false;
       });
     } catch (_) {
@@ -120,6 +124,44 @@ class _FairyTalesScreenState extends State<FairyTalesScreen> {
     await _reload();
   }
 
+  Future<String?> _askForAudio() {
+    return chooseTaleAudio(context);
+  }
+
+  Future<void> _addCustomAudio(CustomTale tale) async {
+    final path = await _askForAudio();
+    if (path == null) return;
+    try {
+      await _store.save(
+        id: tale.id,
+        title: tale.title,
+        text: tale.text,
+        newAudioPath: path,
+        previousAudioFileName: tale.audioFileName,
+      );
+      await _reload();
+      if (!mounted) return;
+      _message('Аудио қосылды');
+    } catch (_) {
+      if (!mounted) return;
+      _message('Аудио сақталмады');
+    }
+  }
+
+  Future<void> _addBuiltinAudio(BuiltinTale tale) async {
+    final path = await _askForAudio();
+    if (path == null) return;
+    try {
+      await _store.setBuiltinAudio(tale.title, path);
+      await _reload();
+      if (!mounted) return;
+      _message('Аудио қосылды');
+    } catch (_) {
+      if (!mounted) return;
+      _message('Аудио сақталмады');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final parent = ParentScope.of(context).isParent;
@@ -184,10 +226,16 @@ class _FairyTalesScreenState extends State<FairyTalesScreen> {
                   for (final tale in builtinTales)
                     _tile(
                       title: tale.title,
-                      subtitle: tale.audioAsset == null
-                          ? 'Дайын ертегі'
-                          : 'Дайын ертегі, дыбысы бар',
+                      subtitle: _builtinHasAudio(tale)
+                          ? 'Дайын ертегі, дыбысы бар'
+                          : 'Дайын ертегі',
                       onTap: () => _openBuiltin(tale),
+                      onAddAudio: parent && tale.audioAsset == null
+                          ? () => _addBuiltinAudio(tale)
+                          : null,
+                      addAudioTooltip: _voicedBuiltins.contains(tale.title)
+                          ? 'Аудионы ауыстыру'
+                          : 'Аудио қосу',
                     ),
                   if (_loading)
                     const Padding(
@@ -197,8 +245,13 @@ class _FairyTalesScreenState extends State<FairyTalesScreen> {
                   for (final tale in _custom)
                     _tile(
                       title: tale.title,
-                      subtitle: 'Өз ертегім',
+                      subtitle: tale.audioFileName == null
+                          ? 'Өз ертегім, дыбысы жоқ'
+                          : 'Өз ертегім',
                       onTap: () => _openCustom(tale),
+                      onAddAudio: parent && tale.audioFileName == null
+                          ? () => _addCustomAudio(tale)
+                          : null,
                       onEdit: parent ? () => _openEditor(tale) : null,
                       onDelete: parent ? () => _delete(tale) : null,
                     ),
@@ -211,13 +264,39 @@ class _FairyTalesScreenState extends State<FairyTalesScreen> {
     );
   }
 
+  bool _builtinHasAudio(BuiltinTale tale) {
+    return tale.audioAsset != null || _voicedBuiltins.contains(tale.title);
+  }
+
   Widget _tile({
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    VoidCallback? onAddAudio,
+    String addAudioTooltip = 'Аудио қосу',
     VoidCallback? onEdit,
     VoidCallback? onDelete,
   }) {
+    final actions = <Widget>[
+      if (onAddAudio != null)
+        IconButton(
+          tooltip: addAudioTooltip,
+          onPressed: onAddAudio,
+          icon: const Icon(Icons.mic, color: Colors.deepPurple),
+        ),
+      if (onEdit != null)
+        IconButton(
+          tooltip: 'Өзгерту',
+          onPressed: onEdit,
+          icon: const Icon(Icons.edit, color: Colors.deepPurple),
+        ),
+      if (onDelete != null)
+        IconButton(
+          tooltip: 'Өшіру',
+          onPressed: onDelete,
+          icon: const Icon(Icons.delete, color: Colors.red),
+        ),
+    ];
     return Card(
       elevation: 5,
       color: Colors.white70,
@@ -231,35 +310,24 @@ class _FairyTalesScreenState extends State<FairyTalesScreen> {
         ),
         subtitle: Text(subtitle),
         onTap: onTap,
-        trailing: onDelete == null
+        trailing: actions.isEmpty
             ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Өзгерту',
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit, color: Colors.deepPurple),
-                  ),
-                  IconButton(
-                    tooltip: 'Өшіру',
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete, color: Colors.red),
-                  ),
-                ],
-              ),
+            : Row(mainAxisSize: MainAxisSize.min, children: actions),
       ),
     );
   }
 
-  void _openBuiltin(BuiltinTale tale) {
-    Navigator.push(
+  Future<void> _openBuiltin(BuiltinTale tale) async {
+    final path = await _store.builtinAudioPath(tale.title);
+    if (!mounted) return;
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => TaleReaderScreen(
           title: tale.title,
           text: tale.text,
-          audioAsset: tale.audioAsset,
+          audioAsset: path == null ? tale.audioAsset : null,
+          audioFile: path,
         ),
       ),
     );

@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A parent records a voice for a fairy tale.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>A parent chooses a picture from the photo library to replace an alphabet card.</string>
 	<key>UIApplicationSceneManifest</key>

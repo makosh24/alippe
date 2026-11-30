@@ -1,8 +1,8 @@
 import 'dart:io';
 
+import 'package:alippe/src/screens/FairyTalesScreen/tale_audio_picker.dart';
 import 'package:alippe/src/screens/FairyTalesScreen/tale_models.dart';
 import 'package:alippe/src/screens/FairyTalesScreen/tale_store.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 class TaleEditorScreen extends StatefulWidget {
@@ -39,33 +39,23 @@ class _TaleEditorScreenState extends State<TaleEditorScreen> {
     super.dispose();
   }
 
-  Future<void> _pickAudio() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.audio);
-    final path = result?.files.single.path;
-    if (path == null) return;
-    final source = File(path);
-    final copy = File(
-      '${Directory.systemTemp.path}/alippe-pick-${DateTime.now().microsecondsSinceEpoch}${_extension(path)}',
-    );
-    await source.copy(copy.path);
+  Future<void> _attachAudio({required bool record}) async {
     if (!mounted) return;
-    setState(() => _pickedAudioPath = copy.path);
-  }
-
-  String _extension(String path) {
-    final name = path.split(Platform.pathSeparator).last;
-    final dot = name.lastIndexOf('.');
-    if (dot < 0) return '.m4a';
-    return name.substring(dot);
+    final String? path;
+    if (record) {
+      path = await recordTaleAudio(context);
+    } else {
+      path = await pickTaleAudioFile();
+    }
+    if (path == null || !mounted) return;
+    setState(() => _pickedAudioPath = path);
   }
 
   Future<void> _save() async {
     final title = _title.text.trim();
     final text = _text.text.trim();
-    final hasAudio =
-        _pickedAudioPath != null || widget.existing?.audioFileName != null;
-    if (title.isEmpty || text.isEmpty || !hasAudio) {
-      _showMessage('Атын, мәтінін және аудионы толтыр');
+    if (title.isEmpty || text.isEmpty) {
+      _showMessage('Атын және мәтінін толтыр');
       return;
     }
     setState(() => _saving = true);
@@ -94,7 +84,9 @@ class _TaleEditorScreenState extends State<TaleEditorScreen> {
   Widget build(BuildContext context) {
     final audioLabel = _pickedAudioPath != null
         ? _pickedAudioPath!.split(Platform.pathSeparator).last
-        : (widget.existing?.audioFileName ?? 'Аудио таңдалмаған');
+        : (widget.existing?.audioFileName == null
+            ? 'Аудио жоқ'
+            : 'Аудио бар');
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.existing == null ? 'Жаңа ертегі' : 'Ертегіні өзгерту'),
@@ -124,19 +116,21 @@ class _TaleEditorScreenState extends State<TaleEditorScreen> {
                 decoration: _field('Мәтіні'),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      audioLabel,
-                      style: const TextStyle(color: Colors.white, fontSize: 16),
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: _saving ? null : _pickAudio,
-                    child: const Text('Аудио таңдау'),
-                  ),
-                ],
+              Text(
+                audioLabel,
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _saving ? null : () => _attachAudio(record: false),
+                icon: const Icon(Icons.audio_file),
+                label: const Text('Дайын аудио жүктеу'),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _saving ? null : () => _attachAudio(record: true),
+                icon: const Icon(Icons.mic),
+                label: const Text('Өзім жазамын'),
               ),
               const SizedBox(height: 16),
               FilledButton(
